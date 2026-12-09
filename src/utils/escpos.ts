@@ -1,5 +1,6 @@
-import type { PosOrder, StoreSettings } from '@/types/pos';
-import { formatVietnamTime } from './dateTime';
+import type { OrderItem, PosOrder, StoreSettings } from '@/types/pos';
+import type { DailySummary } from './dailySettlement';
+import { formatShortDate, formatVietnamTime } from './dateTime';
 
 export const LINE_WIDTH_58MM = 32;
 export const LINE_WIDTH_80MM = 48;
@@ -87,23 +88,50 @@ export function buildReceiptThermalBytes(
   );
 
   for (const item of order.items) {
-    const linePrice = (item.totalPrice ?? item.basePrice * item.quantity).toLocaleString('en-US');
-    bytes.push(...encodeAsciiLine(padLeftRight(`${item.quantity}x ${item.name}`, `${linePrice}d`, width)));
+    const linePrice = (
+      item.lineTotal ??
+      item.totalPrice ??
+      item.basePrice * item.quantity
+    ).toLocaleString('en-US');
+    const sizeTag =
+      item.sizeName && item.sizeName !== 'Mặc định' ? ` (${item.sizeName})` : '';
+    bytes.push(
+      ...encodeAsciiLine(
+        padLeftRight(`${item.quantity}x ${item.name}${sizeTag}`, `${linePrice}d`, width)
+      )
+    );
     if (item.toppings?.length) {
       for (const tp of item.toppings) {
-        bytes.push(...encodeAsciiLine(`  + ${tp.name}`));
+        const qtyPrefix = (tp.quantity ?? 1) > 1 ? `${tp.quantity}x ` : '';
+        bytes.push(...encodeAsciiLine(`  + ${qtyPrefix}${tp.name}`));
       }
     }
-    if (item.note) {
-      bytes.push(...encodeAsciiLine(`  * ${item.note}`));
+    const itemNote = item.notes || item.note;
+    if (itemNote) {
+      bytes.push(...encodeAsciiLine(`  * ${itemNote}`));
     }
   }
 
+  bytes.push(...encodeAsciiLine(divider));
+  if ((order.discountPercent ?? 0) > 0) {
+    bytes.push(
+      ...encodeAsciiLine(padLeftRight('Giam gia', `-${order.discountPercent}%`, width))
+    );
+  }
+  if ((order.surcharge ?? 0) > 0) {
+    bytes.push(
+      ...encodeAsciiLine(
+        padLeftRight('Phu thu', `+${Math.round(order.surcharge ?? 0).toLocaleString('en-US')}d`, width)
+      )
+    );
+  }
+
   bytes.push(
-    ...encodeAsciiLine(divider),
     ...ESC_POS.BOLD_ON,
     ...ESC_POS.DOUBLE_HEIGHT,
-    ...encodeAsciiLine(padLeftRight('TONG CONG', `${Math.round(order.total).toLocaleString('en-US')}d`, width)),
+    ...encodeAsciiLine(
+      padLeftRight('TONG CONG', `${Math.round(order.total).toLocaleString('en-US')}d`, width)
+    ),
     ...ESC_POS.NORMAL_SIZE,
     ...ESC_POS.BOLD_OFF
   );
@@ -117,6 +145,154 @@ export function buildReceiptThermalBytes(
   bytes.push(
     ...ESC_POS.ALIGN_CENTER,
     ...encodeAsciiLine(store.receiptFooter || 'Cam on quy khach!'),
+    ...ESC_POS.FEED_3,
+    ...ESC_POS.CUT
+  );
+
+  return new Uint8Array(bytes);
+}
+
+export function buildKitchenTicketThermalBytes(params: {
+  tableName: string;
+  orderId: string;
+  items: Array<OrderItem & { qtyToPrint?: number }>;
+  scope: 'new' | 'all';
+  paperWidth: '58mm' | '80mm';
+  printedAt?: string;
+}): Uint8Array {
+  const width = getLineWidth(params.paperWidth);
+  const divider = '-'.repeat(width);
+  const headerTag = params.scope === 'all' ? 'TOAN BO CAC MON' : 'PHIEU PHA CHE (MON MOI)';
+
+  const bytes: number[] = [
+    ...ESC_POS.INIT,
+    ...ESC_POS.ALIGN_CENTER,
+    ...ESC_POS.BOLD_ON,
+    ...encodeAsciiLine(headerTag),
+    ...ESC_POS.DOUBLE_WIDTH_HEIGHT,
+    ...encodeAsciiLine(params.tableName),
+    ...ESC_POS.NORMAL_SIZE,
+    ...ESC_POS.BOLD_OFF,
+    ...encodeAsciiLine(
+      `#${params.orderId.slice(-6)} - ${formatVietnamTime(params.printedAt ?? new Date())}`
+    ),
+    ...encodeAsciiLine(divider),
+    ...ESC_POS.ALIGN_LEFT,
+  ];
+
+  for (const item of params.items) {
+    const qty = item.qtyToPrint ?? item.quantity;
+    if (qty <= 0) continue;
+    const sizeTag =
+      item.sizeName && item.sizeName !== 'Mặc định' ? ` (${item.sizeName})` : '';
+    bytes.push(
+      ...ESC_POS.BOLD_ON,
+      ...ESC_POS.DOUBLE_HEIGHT,
+      ...encodeAsciiLine(`${qty}x ${item.name}${sizeTag}`),
+      ...ESC_POS.NORMAL_SIZE,
+      ...ESC_POS.BOLD_OFF
+    );
+    if (item.toppings?.length) {
+      for (const tp of item.toppings) {
+        const qtyPrefix = (tp.quantity ?? 1) > 1 ? `${tp.quantity}x ` : '';
+        bytes.push(...encodeAsciiLine(`  + ${qtyPrefix}${tp.name}`));
+      }
+    }
+    const itemNote = item.notes || item.note;
+    if (itemNote) {
+      bytes.push(...encodeAsciiLine(`  * ${itemNote}`));
+    }
+  }
+
+  bytes.push(...encodeAsciiLine(divider), ...ESC_POS.FEED_3, ...ESC_POS.CUT);
+  return new Uint8Array(bytes);
+}
+
+export function buildDailyCloseThermalBytes(
+  summary: DailySummary,
+  store: StoreSettings
+): Uint8Array {
+  const width = getLineWidth(store.receiptPaperWidth);
+  const divider = '-'.repeat(width);
+  const bytes: number[] = [
+    ...ESC_POS.INIT,
+    ...ESC_POS.ALIGN_CENTER,
+    ...ESC_POS.BOLD_ON,
+    ...ESC_POS.DOUBLE_HEIGHT,
+    ...encodeAsciiLine(store.storeName || 'GOC - PHE & TRA'),
+    ...ESC_POS.NORMAL_SIZE,
+    ...encodeAsciiLine('PHIEU CHOT DOANH THU NGAY'),
+    ...ESC_POS.BOLD_OFF,
+    ...encodeAsciiLine(divider),
+    ...ESC_POS.ALIGN_LEFT,
+    ...encodeAsciiLine(padLeftRight('Ngay:', formatShortDate(summary.date), width)),
+    ...encodeAsciiLine(padLeftRight('Gio chot:', formatVietnamTime(summary.closedAt), width)),
+    ...encodeAsciiLine(divider),
+    ...ESC_POS.BOLD_ON,
+    ...encodeAsciiLine(
+      padLeftRight(
+        'TONG DOANH THU',
+        `${Math.round(summary.totalRevenue).toLocaleString('en-US')}d`,
+        width
+      )
+    ),
+    ...ESC_POS.BOLD_OFF,
+    ...encodeAsciiLine(
+      padLeftRight('Tien mat:', `${Math.round(summary.cashTotal).toLocaleString('en-US')}d`, width)
+    ),
+    ...encodeAsciiLine(
+      padLeftRight('VietQR:', `${Math.round(summary.qrTotal).toLocaleString('en-US')}d`, width)
+    ),
+    ...encodeAsciiLine(padLeftRight('Tong so don:', String(summary.totalOrders), width)),
+    ...encodeAsciiLine(
+      padLeftRight(
+        'Gia tri TB/don:',
+        `${Math.round(summary.averageOrderValue).toLocaleString('en-US')}d`,
+        width
+      )
+    ),
+  ];
+
+  if (summary.totalDiscount > 0) {
+    bytes.push(
+      ...encodeAsciiLine(
+        padLeftRight('Tong giam gia:', `-${Math.round(summary.totalDiscount).toLocaleString('en-US')}d`, width)
+      )
+    );
+  }
+  if (summary.totalSurcharge > 0) {
+    bytes.push(
+      ...encodeAsciiLine(
+        padLeftRight('Tong phu thu:', `+${Math.round(summary.totalSurcharge).toLocaleString('en-US')}d`, width)
+      )
+    );
+  }
+
+  if (summary.topProducts.length > 0) {
+    bytes.push(
+      ...encodeAsciiLine(divider),
+      ...ESC_POS.BOLD_ON,
+      ...encodeAsciiLine('TOP MON BAN CHAY'),
+      ...ESC_POS.BOLD_OFF
+    );
+    summary.topProducts.forEach((p, idx) => {
+      bytes.push(
+        ...encodeAsciiLine(
+          padLeftRight(
+            `${idx + 1}. ${p.name}`,
+            `${p.quantity}x (${Math.round(p.revenue).toLocaleString('en-US')}d)`,
+            width
+          )
+        )
+      );
+    });
+  }
+
+  bytes.push(
+    ...encodeAsciiLine(divider),
+    ...ESC_POS.ALIGN_CENTER,
+    ...encodeAsciiLine('Da kiem toan va dong so'),
+    ...encodeAsciiLine('GOC POS iOS'),
     ...ESC_POS.FEED_3,
     ...ESC_POS.CUT
   );

@@ -9,10 +9,16 @@ export type OrderStatus =
   | 'cancelled'
   | 'unpaid_carried_over';
 
-export type PaymentMethod = 'cash' | 'qr' | 'transfer' | 'split';
+export type PaymentMethod = 'cash' | 'vietqr' | 'qr' | 'transfer' | 'split';
 
 export type OutboxActionType = 'SAVE_ORDER' | 'CHECKOUT';
 export type OutboxStatus = 'pending' | 'syncing' | 'completed' | 'conflict';
+
+export interface BillingLock {
+  lockedById: string;
+  staffName: string;
+  lockedAt: number;
+}
 
 export interface PosTable {
   id: string;
@@ -25,23 +31,85 @@ export interface PosTable {
   updatedAt?: string;
   isDemo?: boolean;
   branchId?: string | null;
+  billingLock?: BillingLock | null;
+}
+
+export interface PosCategory {
+  id: string;
+  name: string;
+  icon?: string;
+  sortOrder?: number;
+}
+
+export interface MenuItemSize {
+  id: string;
+  name: string;
+  priceAdjustment: number;
+}
+
+export interface MenuItem {
+  id: string;
+  code?: string;
+  name: string;
+  categoryId: string;
+  basePrice: number;
+  description?: string;
+  sizes?: MenuItemSize[];
+  inStock?: boolean;
+}
+
+export interface PosTopping {
+  id: string;
+  name: string;
+  price: number;
+  inStock?: boolean;
+  isGlobal?: boolean;
+}
+
+export interface ProductToppingLink {
+  productId: string;
+  toppingId: string;
+  priceOverride?: number | null;
+}
+
+export interface EffectiveTopping extends PosTopping {
+  effectivePrice: number;
 }
 
 export interface OrderItemTopping {
   id?: string;
   name: string;
   price: number;
+  quantity?: number;
 }
 
 export interface OrderItem {
   id: string;
+  cartItemId?: string;
+  productId?: string;
   menuItemId?: string;
   name: string;
   basePrice: number;
-  quantity: number;
-  toppings?: OrderItemTopping[];
-  note?: string;
+  size?: string;
+  sizeName?: string;
+  sizePrice?: number;
+  unitPrice?: number;
+  lineTotal?: number;
   totalPrice?: number;
+  quantity: number;
+  printedQuantity?: number;
+  toppings?: OrderItemTopping[];
+  notes?: string;
+  note?: string;
+  originalTable?: string;
+}
+
+export interface SplitPaymentEntry {
+  method: PaymentMethod;
+  amount: number;
+  note?: string;
+  timestamp: string;
+  paymentId?: string;
 }
 
 export interface PosOrder {
@@ -49,6 +117,8 @@ export interface PosOrder {
   tableId: string;
   tableName?: string;
   status: OrderStatus;
+  baristaStatus?: 'pending' | 'completed';
+  baristaCompletedAt?: string | null;
   cashier?: string;
   customerCount?: number;
   items: OrderItem[];
@@ -58,9 +128,12 @@ export interface PosOrder {
   total: number;
   paidAmount?: number;
   remainingAmount?: number;
+  splitPayments?: SplitPaymentEntry[];
   paymentMethod?: PaymentMethod;
   paymentStatus?: 'paid' | 'unpaid' | 'partial';
   businessDate?: string;
+  paidAt?: string;
+  paymentBusinessDate?: string;
   createdAt: string;
   finishedAt?: string;
   carriedOverAt?: string;
@@ -113,9 +186,11 @@ export interface StoreSettings {
   wifiPassword?: string;
   wifiOnReceipt?: boolean;
   bankCode?: string;
+  bankName?: string;
   bankAccount?: string;
   bankAccountName?: string;
   vietqrEnabled?: boolean;
+  kitchenTicketPromptOnSave?: boolean;
 }
 
 export interface StaffProfile {

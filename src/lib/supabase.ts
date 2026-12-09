@@ -1,6 +1,18 @@
 import * as SecureStore from 'expo-secure-store';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AppRole, PosOrder, PosPayment, PosTable, StaffProfile } from '@/types/pos';
+import type {
+  AppRole,
+  DailyClosureRecord,
+  MenuItem,
+  PosCategory,
+  PosOrder,
+  PosPayment,
+  PosTable,
+  PosTopping,
+  ProductToppingLink,
+  StaffProfile,
+  StoreSettings,
+} from '@/types/pos';
 
 const SUPABASE_URL =
   process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://nbuulvdfxnmfdicbisxq.supabase.co';
@@ -146,14 +158,216 @@ export async function cloudUpsertOrder(order: PosOrder): Promise<void> {
     total: order.total,
     paid_amount: order.paidAmount ?? 0,
     remaining_amount: order.remainingAmount ?? order.total,
+    split_payments: order.splitPayments ?? [],
     payment_method: order.paymentMethod ?? null,
     payment_status: order.paymentStatus ?? 'unpaid',
     business_date: order.businessDate ?? null,
+    paid_at: order.paidAt ?? null,
+    payment_business_date: order.paymentBusinessDate ?? null,
     version: order.version ?? 1,
     created_at: order.createdAt,
     finished_at: order.finishedAt ?? null,
   });
   if (error) throw error;
+}
+
+export async function cloudDeleteOrder(orderId: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('orders').delete().eq('id', orderId);
+  if (error) throw error;
+}
+
+export async function cloudDeleteTable(tableId: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('tables').delete().eq('id', tableId);
+  if (error) throw error;
+}
+
+export async function cloudUpsertCategory(cat: PosCategory): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('categories').upsert({
+    id: cat.id,
+    name: cat.name,
+    icon: cat.icon ?? 'CupSoda',
+    sort_order: cat.sortOrder ?? 0,
+  });
+  if (error) throw error;
+}
+
+export async function cloudDeleteCategory(catId: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('categories').delete().eq('id', catId);
+  if (error) throw error;
+}
+
+export async function cloudUpsertMenuItem(item: MenuItem): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('menu_items').upsert({
+    id: item.id,
+    code: item.code ?? null,
+    name: item.name,
+    category_id: item.categoryId,
+    base_price: item.basePrice,
+    description: item.description ?? '',
+    in_stock: item.inStock !== false,
+  });
+  if (error) throw error;
+}
+
+export async function cloudDeleteMenuItem(itemId: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('menu_items').delete().eq('id', itemId);
+  if (error) throw error;
+}
+
+export async function cloudUpsertTopping(tp: PosTopping): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('toppings').upsert({
+    id: tp.id,
+    name: tp.name,
+    price: tp.price,
+    in_stock: tp.inStock !== false,
+    is_global: Boolean(tp.isGlobal),
+  });
+  if (error) throw error;
+}
+
+export async function cloudDeleteTopping(toppingId: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('toppings').delete().eq('id', toppingId);
+  if (error) throw error;
+}
+
+export async function cloudSyncProductToppingsForProduct(
+  productId: string,
+  links: ProductToppingLink[]
+): Promise<void> {
+  if (!supabase) return;
+  await supabase.from('product_toppings').delete().eq('product_id', productId);
+  if (links.length > 0) {
+    const { error } = await supabase.from('product_toppings').insert(
+      links.map((l) => ({
+        product_id: productId,
+        topping_id: l.toppingId,
+        price_override: l.priceOverride ?? null,
+      }))
+    );
+    if (error) throw error;
+  }
+}
+
+export async function cloudSyncProductToppingsForTopping(
+  toppingId: string,
+  links: ProductToppingLink[]
+): Promise<void> {
+  if (!supabase) return;
+  await supabase.from('product_toppings').delete().eq('topping_id', toppingId);
+  if (links.length > 0) {
+    const { error } = await supabase.from('product_toppings').insert(
+      links.map((l) => ({
+        product_id: l.productId,
+        topping_id: toppingId,
+        price_override: l.priceOverride ?? null,
+      }))
+    );
+    if (error) throw error;
+  }
+}
+
+export async function cloudUpsertStoreSettings(settings: StoreSettings): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('store_settings').upsert({
+    store_id: settings.storeId || 'default_store',
+    store_name: settings.storeName,
+    store_address: settings.storeAddress ?? '',
+    contact_phone: settings.contactPhone ?? '',
+    receipt_paper_width: settings.receiptPaperWidth,
+    receipt_footer: settings.receiptFooter ?? '',
+    wifi_password: settings.wifiPassword ?? '',
+    wifi_on_receipt: Boolean(settings.wifiOnReceipt),
+    bank_code: settings.bankCode ?? 'MB',
+    bank_account: settings.bankAccount ?? '',
+    bank_account_name: settings.bankAccountName ?? '',
+    vietqr_enabled: settings.vietqrEnabled !== false,
+    kitchen_ticket_settings: {
+      promptOnSave: settings.kitchenTicketPromptOnSave !== false,
+    },
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+}
+
+export async function cloudUpsertDailyClosure(record: DailyClosureRecord): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.from('daily_closures').upsert({
+    date: record.date,
+    closed_at: record.closedAt,
+    total_revenue: record.totalRevenue,
+    total_orders: record.totalOrders,
+    cash_total: record.cashTotal,
+    qr_total: record.qrTotal,
+  });
+  if (error) throw error;
+}
+
+export async function fetchStaffRoster(): Promise<StaffProfile[]> {
+  if (!supabase) return [];
+  const [{ data: profiles }, { data: roles }] = await Promise.all([
+    supabase.from('profiles').select('*').order('name'),
+    supabase.from('user_roles').select('user_id, role'),
+  ]);
+  const roleMap = new Map<string, AppRole>(
+    (roles ?? []).map((r) => [r.user_id, r.role as AppRole])
+  );
+  return (profiles ?? [])
+    .filter((p) => p.status !== 'archived' && p.status !== 'removed')
+    .map((p) => ({
+      id: p.id,
+      email: p.email ?? '',
+      name: p.name ?? p.email ?? 'Nhân viên',
+      role: roleMap.get(p.id) ?? (p.role as AppRole) ?? 'staff',
+      status: p.status ?? 'active',
+      avatarUrl: p.avatar_url ?? undefined,
+      phone: p.phone ?? undefined,
+    }));
+}
+
+export async function adminChangeUserRoleRpc(params: {
+  targetUserId: string;
+  newRole: AppRole;
+  note?: string;
+}): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.rpc('admin_change_user_role', {
+    p_target_user_id: params.targetUserId,
+    p_new_role: params.newRole,
+    p_note: params.note ?? '',
+  });
+  if (error) {
+    // Fallback direct update if RPC not migrated
+    const { error: uErr } = await supabase
+      .from('user_roles')
+      .upsert({ user_id: params.targetUserId, role: params.newRole }, { onConflict: 'user_id' });
+    if (uErr) throw uErr;
+  }
+}
+
+export async function adminToggleStaffStatusRpc(params: {
+  targetUserId: string;
+  status: 'active' | 'suspended';
+}): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.rpc('admin_toggle_staff_status', {
+    p_target_user_id: params.targetUserId,
+    p_status: params.status,
+  });
+  if (error) {
+    const { error: pErr } = await supabase
+      .from('profiles')
+      .update({ status: params.status })
+      .eq('id', params.targetUserId);
+    if (pErr) throw pErr;
+  }
 }
 
 export async function cloudUpsertPayment(payment: PosPayment): Promise<void> {

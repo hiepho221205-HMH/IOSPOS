@@ -4,10 +4,13 @@ import {
   type BlePrinterStatus,
 } from '@/utils/bluetoothPrinter';
 import {
+  buildDailyCloseThermalBytes,
+  buildKitchenTicketThermalBytes,
   buildReceiptThermalBytes,
   buildTestPrintBytes,
 } from '@/utils/escpos';
-import type { PosOrder, StoreSettings } from '@/types/pos';
+import type { DailySummary } from '@/utils/dailySettlement';
+import type { OrderItem, PosOrder, StoreSettings } from '@/types/pos';
 
 export interface DiscoveredPrinter {
   id: string;
@@ -53,6 +56,25 @@ export function useBluetoothPrint() {
     blePrinterService.enqueuePrintTask(`Hoa don #${order.id.slice(-6)}`, bytes);
   }, []);
 
+  const printKitchenTicketThermal = useCallback(
+    (params: {
+      tableName: string;
+      orderId: string;
+      items: Array<OrderItem & { qtyToPrint?: number }>;
+      scope: 'new' | 'all';
+      paperWidth: '58mm' | '80mm';
+    }) => {
+      const bytes = buildKitchenTicketThermalBytes(params);
+      blePrinterService.enqueuePrintTask(`Pha che ${params.tableName}`, bytes);
+    },
+    []
+  );
+
+  const printDailyCloseThermal = useCallback((summary: DailySummary, store: StoreSettings) => {
+    const bytes = buildDailyCloseThermalBytes(summary, store);
+    blePrinterService.enqueuePrintTask(`Chot ca ${summary.date}`, bytes);
+  }, []);
+
   const retry = useCallback(() => {
     blePrinterService.retryLastPrintTask();
   }, []);
@@ -69,6 +91,8 @@ export function useBluetoothPrint() {
     disconnect,
     printTest,
     printReceiptThermal,
+    printKitchenTicketThermal,
+    printDailyCloseThermal,
     retry,
     clearQueue,
   };
