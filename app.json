@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "GOC Coffee POS",
+    "slug": "goc-pos-ios",
+    "version": "1.0.0",
+    "orientation": "default",
+    "scheme": "gocpos",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.goccoffee.pos",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSBluetoothAlwaysUsageDescription": "Ứng dụng cần quyền Bluetooth để kết nối và in hóa đơn qua máy in nhiệt BLE.",
+        "NSBluetoothPeripheralUsageDescription": "Ứng dụng cần quyền Bluetooth để giao tiếp với máy in nhiệt.",
+        "UIBackgroundModes": [
+          "bluetooth-central"
+        ]
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": true,
+          "modes": [
+            "central"
+          ],
+          "bluetoothAlwaysPermission": "Ứng dụng cần quyền Bluetooth để kết nối và in hóa đơn qua máy in nhiệt BLE."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
