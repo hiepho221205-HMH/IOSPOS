@@ -44,9 +44,13 @@ jobs:
       - name: Build Unsigned Release .app
         working-directory: ios
         run: |
+          PROJECT=$(ls -d *.xcodeproj | head -n 1)
           WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
-          SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" -json | python3 -c "import sys, json; data = json.load(sys.stdin); print(data['workspace']['schemes'][0])")
-          echo "Building workspace=$WORKSPACE scheme=$SCHEME"
+          SCHEME=$(xcodebuild -list -project "$PROJECT" -json | python3 -c "import sys, json; data = json.load(sys.stdin); schemes = data.get('project', {}).get('schemes', []); print(schemes[0] if schemes else '')")
+          if [ -z "$SCHEME" ]; then
+            SCHEME="${PROJECT%.xcodeproj}"
+          fi
+          echo "Building project=$PROJECT workspace=$WORKSPACE scheme=$SCHEME"
           xcodebuild \
             -workspace "$WORKSPACE" \
             -scheme "$SCHEME" \
@@ -61,11 +65,13 @@ jobs:
 
       - name: Package Unsigned .ipa for ESign
         run: |
-          APP_PATH=$(find ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          APP_PATH=$(find ios/build/Build/Products/Release-iphoneos -maxdepth 2 -name "*.app" ! -path "*.dSYM*" | head -n 1)
           if [ -z "$APP_PATH" ]; then
-            echo "Error: .app bundle not found!"
+            echo "Error: .app bundle not found! Listing build products:"
+            ls -la ios/build/Build/Products/Release-iphoneos || true
             exit 1
           fi
+          echo "Packaging $APP_PATH into GOC-POS-unsigned.ipa"
           rm -rf Payload GOC-POS-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
